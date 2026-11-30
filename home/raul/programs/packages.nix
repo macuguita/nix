@@ -42,6 +42,7 @@
           blockbench
           aseprite
           qbittorrent
+          inputs.kopuz.packages.${system}.default
 
           pw-gui
           vineflower
@@ -61,7 +62,7 @@
           inputs.pluey.packages.${system}.pluey
           inputs.bedrock-on-linux.packages.${system}.default
           inputs.quadra.packages.${system}.default # Roblox macOS client on linux
-          inputs.kopuz.packages.${system}.default
+          lrcget
           onlyoffice-desktopeditors
           kdePackages.kdenlive
           blender
