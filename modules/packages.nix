@@ -20,6 +20,7 @@ let
             vineflower = pkgs.callPackage ../packages/vineflower { };
             ryubing-canary = pkgs.callPackage ../packages/ryubing-canary { };
             docker-desktop = pkgs.callPackage ../packages/docker-desktop { };
+            jbcontext = pkgs.callPackage ../packages/jbcontext { };
 
             # nixpkgs' cargo setup hook forces AWS_LC_SYS_USE_SYSTEM=1 on every
             # vendored Rust build, but this revision's mistral-vibe doesn't ship

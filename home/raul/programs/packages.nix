@@ -50,6 +50,7 @@
           python3
           rlwrap
           docker
+          jbcontext
         ]
         ++ optionals isLinux [
           filezilla
