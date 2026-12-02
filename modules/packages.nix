@@ -21,6 +21,7 @@ let
             ryubing-canary = pkgs.callPackage ../packages/ryubing-canary { };
             docker-desktop = pkgs.callPackage ../packages/docker-desktop { };
             jbcontext = pkgs.callPackage ../packages/jbcontext { };
+            sync-bt-keys = pkgs.callPackage ../packages/sync-bt-keys { };
 
             # nixpkgs' cargo setup hook forces AWS_LC_SYS_USE_SYSTEM=1 on every
             # vendored Rust build, but this revision's mistral-vibe doesn't ship

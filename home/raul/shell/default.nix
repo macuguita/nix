@@ -31,6 +31,7 @@
         ]
         ++ optionals isLinux [
           brightnessctl
+          sync-bt-keys
         ];
 
       files = {
