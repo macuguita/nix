@@ -105,7 +105,7 @@ let
       (home "programs/gnome")
       (home "programs/ghostty")
       (home "programs/file-manager")
-      (home "programs/earport")
+      (home "programs/pods")
       (home "programs/music")
       (home "programs/steam")
       (home "programs/vice")

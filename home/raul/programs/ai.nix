@@ -37,6 +37,7 @@
           })
         )
         (withRuntimeTools pkgs.claude-code)
+        (withRuntimeTools pkgs.antigravity-ide-fhs)
       ];
 
       xdg.config.files = {

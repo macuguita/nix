@@ -43,8 +43,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    earport = {
-      url = "github:Anoryth/earport";
+    pods = {
+      url = "github:superultrainc/pods";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

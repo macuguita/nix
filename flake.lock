@@ -50,26 +50,6 @@
         "type": "github"
       }
     },
-    "earport": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795385303,
-        "narHash": "sha256-/eaH4EiLDWl4tJvgfk/is/BMtOD6zMinBVTGfvYA8Rw=",
-        "owner": "Anoryth",
-        "repo": "earport",
-        "rev": "aecd3bc056a8d5609e28ee6acfdbd2f1563b6162",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Anoryth",
-        "repo": "earport",
-        "type": "github"
-      }
-    },
     "flake-compat": {
       "flake": false,
       "locked": {
@@ -217,7 +197,6 @@
     "kopuz": {
       "inputs": {
         "crane": "crane",
-        "kopuz-gpui": "kopuz-gpui",
         "kopuz-legacy": "kopuz-legacy",
         "nixpkgs": [
           "nixpkgs"
@@ -225,32 +204,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796194207,
-        "narHash": "sha256-Kpkuw2o7Xn0yJTzs4dgbFtCNJ+u456dklStTQ75kjIM=",
+        "lastModified": 1796394308,
+        "narHash": "sha256-UB1S0lQKukXfbVVhA7xqDCcg1l5id5Q2YSCDN85UhSM=",
         "owner": "temidaradev",
         "repo": "kopuz",
-        "rev": "da3a4200cae0d93bd4ea06cbc365c4a2677df9a1",
+        "rev": "14e3b85d0fd6f6c558bf697f9bd342861186c0f3",
         "type": "github"
       },
       "original": {
         "owner": "temidaradev",
         "repo": "kopuz",
-        "type": "github"
-      }
-    },
-    "kopuz-gpui": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796164406,
-        "narHash": "sha256-wJI92s1xsMozz0LjpD3Nan1TnjVC8yyAHjABCyAqyfU=",
-        "owner": "Kopuz-org",
-        "repo": "kopuz-gpui",
-        "rev": "ad8dce0da62517c720e08190996dbe2081b5d061",
-        "type": "github"
-      },
-      "original": {
-        "owner": "Kopuz-org",
-        "repo": "kopuz-gpui",
         "type": "github"
       }
     },
@@ -459,6 +422,27 @@
         "url": "https://tangled.org/macuguita.com/pluey"
       }
     },
+    "pods": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "rust-overlay": "rust-overlay_3"
+      },
+      "locked": {
+        "lastModified": 1796266693,
+        "narHash": "sha256-Uqwjd5zCaRQPbWnJ0ZC5v3sYOaBb3u+a4ubh1TMTrrY=",
+        "owner": "superultrainc",
+        "repo": "pods",
+        "rev": "b3b1f1909d604f3af414fca7753f0890330317b7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "superultrainc",
+        "repo": "pods",
+        "type": "github"
+      }
+    },
     "pre-commit": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -505,7 +489,6 @@
     "root": {
       "inputs": {
         "bedrock-on-linux": "bedrock-on-linux",
-        "earport": "earport",
         "flake-parts": "flake-parts",
         "helium": "helium",
         "hjem": "hjem",
@@ -520,6 +503,7 @@
         "nixpkgs-raddebugger": "nixpkgs-raddebugger",
         "nur": "nur",
         "pluey": "pluey",
+        "pods": "pods",
         "quadra": "quadra",
         "vice": "vice"
       }
@@ -558,6 +542,27 @@
         "owner": "oxalica",
         "repo": "rust-overlay",
         "rev": "19e0e6c951a7a8a7d3232c64e58d26b89df44c60",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_3": {
+      "inputs": {
+        "nixpkgs": [
+          "pods",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796256626,
+        "narHash": "sha256-/L4uvDrichl8boKZs0QaqdlSAeOezITK6Mhj8bAicAE=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "65e6dc6424233dc80372f78d01e284978058c139",
         "type": "github"
       },
       "original": {

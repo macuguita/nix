@@ -100,6 +100,10 @@
           "org/gnome/desktop/wm/keybindings" = {
             close = [ "<Super>q" ];
           };
+          # Buttons before the ":" go on the left, after it on the right.
+          "org/gnome/desktop/wm/preferences" = {
+            button-layout = "close,minimize,maximize:appmenu";
+          };
           # Keep the machine reachable over Tailscale while idle. GNOME
           # defaults to suspending after 15 minutes on AC.
           "org/gnome/settings-daemon/plugins/power" = {
