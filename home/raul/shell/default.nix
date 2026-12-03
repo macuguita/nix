@@ -52,6 +52,7 @@
           alias ls="ls -h --color=auto"
           alias la="ls -lah --color=auto --group-directories-first"
           alias wget="wget --hsts-file=$HOME/.cache/wget-hsts"
+          ${optionalString isDarwin ''alias doas="sudo"''}
 
           # Options
           setopt AUTO_MENU MENU_COMPLETE AUTO_PARAM_SLASH GLOBDOTS INTERACTIVE_COMMENTS NO_CASE_GLOB NO_CASE_MATCH NO_EXTENDED_GLOB

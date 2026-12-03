@@ -36,6 +36,7 @@
             doInstallCheck = false;
           })
         )
+        (withRuntimeTools pkgs.claude-code)
       ];
 
       xdg.config.files = {
