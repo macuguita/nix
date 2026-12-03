@@ -53,6 +53,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    nbt-mode = {
+      url = "git+https://tangled.org/macuguita.com/nbt-mode.el";
+      flake = false;
+    };
+
     pluey = {
       url = "git+https://tangled.org/macuguita.com/pluey";
       inputs.nixpkgs.follows = "nixpkgs";

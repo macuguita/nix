@@ -4,8 +4,8 @@
 // Cocoa because macOS delivers "Open With", drag & drop, Spotlight/Dock and
 // org-protocol:// requests as AppleEvents, which a shell script can't receive.
 //
-// EMACSCLIENT (the absolute path to emacsclient) is injected at build time, so
-// it always points at the Emacs the daemon runs.
+// EMACSCLIENT (the absolute path to the `ec` wrapper around emacsclient, which
+// starts the daemon service when needed) is injected at build time.
 
 #import <Cocoa/Cocoa.h>
 
@@ -38,14 +38,14 @@ static NSString *const kEmacsClientPath = EMACSCLIENT;
     NSLog(@"Emacs Client: failed to run %@: %@", kEmacsClientPath, error);
     return;
   }
-  // emacsclient -n returns quickly; wait so the request is delivered before we
+  // emacsclient -n returns quickly once the daemon is up; wait so the request is delivered before we
   // exit.
   [task waitUntilExit];
 }
 
 // No files/URLs: ask the daemon for a fresh frame (starting it if needed).
 - (void)openNewFrame {
-  [self runEmacsclient:@[ @"-c", @"-a", @"", @"-n" ]];
+  [self runEmacsclient:@[ @"-c", @"-n" ]];
   self.didOpenSomething = YES;
 }
 
@@ -70,8 +70,8 @@ static NSString *const kEmacsClientPath = EMACSCLIENT;
   }
 
   NSArray<NSString *> *args = self.clientCount == 0
-    ? @[ @"-c", @"-a", @"", @"-n", path ]
-    : @[ @"-a", @"", @"-n", path ];
+    ? @[ @"-c", @"-n", path ]
+    : @[ @"-n", path ];
   self.clientCount += 1;
   [self runEmacsclient:args];
   self.didOpenSomething = YES;
@@ -80,7 +80,7 @@ static NSString *const kEmacsClientPath = EMACSCLIENT;
 // org-protocol:// and friends. -r reuses a frame, creating one only if none is
 // visible, so captures land in the current frame.
 - (void)openURL:(NSString *)url {
-  [self runEmacsclient:@[ @"-r", @"-a", @"", @"-n", url ]];
+  [self runEmacsclient:@[ @"-r", @"-n", url ]];
   self.didOpenSomething = YES;
 }
 

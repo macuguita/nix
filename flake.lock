@@ -293,6 +293,22 @@
         "type": "github"
       }
     },
+    "nbt-mode": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1787764270,
+        "narHash": "sha256-oVufkbUfDyEMRwTkYwxS831y80d6HSOsxHHAt9G7tlE=",
+        "ref": "refs/heads/main",
+        "rev": "63ee3108ebfdcac5226c363fb9acdd6f249187ec",
+        "revCount": 4,
+        "type": "git",
+        "url": "https://tangled.org/macuguita.com/nbt-mode.el"
+      },
+      "original": {
+        "type": "git",
+        "url": "https://tangled.org/macuguita.com/nbt-mode.el"
+      }
+    },
     "nix-darwin": {
       "inputs": {
         "nixpkgs": [
@@ -496,6 +512,7 @@
         "import-tree": "import-tree",
         "kopuz": "kopuz",
         "lanzaboote": "lanzaboote",
+        "nbt-mode": "nbt-mode",
         "nix-darwin": "nix-darwin",
         "nix-jetbrains-plugins": "nix-jetbrains-plugins",
         "nix-vscode-extensions": "nix-vscode-extensions",

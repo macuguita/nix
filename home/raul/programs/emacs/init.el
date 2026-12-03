@@ -1,24 +1,15 @@
 ;;; -*- lexical-binding: t; -*-
 
-(setq custom-file "~/.config/emacs/custom.el")
+(setq custom-file (locate-user-emacs-file "custom.el"))
 (when (file-exists-p custom-file)
   (load custom-file))
 
 ;; Package stuff
+;; Every package comes from Nix (see _package.nix), so `use-package' must not
+;; download anything. MELPA is only there for trying things out by hand.
 (require 'package)
-
-(setq package-archives
-      '(("gnu"   . "https://elpa.gnu.org/packages/")
-        ("melpa" . "https://melpa.org/packages/")))
-
-(package-initialize)
-
-(unless (package-installed-p 'use-package)
-  (package-refresh-contents)
-  (package-install 'use-package))
-
+(add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)
 (require 'use-package)
-(setq use-package-always-ensure t)
 
 ;; Emacs poops
 (make-directory "~/.cache/emacs/backups/" t)
@@ -33,9 +24,9 @@
 (setq version-control t)
 
 ;; UI
-(set-face-attribute 'default nil
-                     :family "Maple Mono NL NF"
-                     :height 140)
+;; A daemon has no graphical frame while this file loads, so the font has to be
+;; a default for the frames created later.
+(add-to-list 'default-frame-alist '(font . "Maple Mono NL NF-14"))
 (tool-bar-mode 0)
 (menu-bar-mode 0)
 (scroll-bar-mode 0)
@@ -43,11 +34,17 @@
 (show-paren-mode 1)
 (setq inhibit-startup-screen t)
 (setq initial-buffer-choice t)
+
+;; Raise and focus the frames `emacsclient' asks the daemon for; macOS would
+;; otherwise leave them behind the current app.
+(add-hook 'server-after-make-frame-hook
+          (lambda ()
+            (when (display-graphic-p)
+              (select-frame-set-input-focus (selected-frame)))))
 (setq-default display-line-numbers-type 'relative)
 (global-display-line-numbers-mode 1)
 
 (use-package doom-themes
-  :ensure t
   :config
   (setq doom-themes-enable-bold t
         doom-themes-enable-italic t)
@@ -58,7 +55,6 @@
 ;;; Modes
 ;; Nix
 (use-package nix-ts-mode
-  :ensure t
   :mode "\\.nix\\'")
 (add-hook 'nix-ts-mode-hook
           (lambda ()
@@ -72,39 +68,25 @@
           (lambda ()
             (setq c-basic-offset 4)))
 (use-package c-ts-mode
-  :ensure nil
   :mode (("\\.c\\'" . c-ts-mode)
          ("\\.h\\'" . c-ts-mode)))
 ;; Rust
 (use-package rust-ts-mode
-  :ensure t
   :mode "\\.rs\\'")
 ;; Lex/Yacc
-;; bison-mode's docstrings trip the byte-compiler on (re)install, and it has no
-;; lexical-binding cookie; silence both while ensuring it.
-(require 'bytecomp)
-(let ((byte-compile-warnings '(not docstrings))
-      (bytecomp--inhibit-lexical-cookie-warning t))
-  (use-package bison-mode
-    :ensure t
-    :mode (("\\.y\\'" . bison-mode)
-           ("\\.l\\'" . flex-mode))))
+(use-package bison-mode
+  :mode (("\\.y\\'" . bison-mode)
+         ("\\.l\\'" . flex-mode)))
 ;; NBT
-(use-package nbt-mode
-  :vc (:url "https://tangled.org/macuguita.com/nbt-mode.el"
-            :rev :newest))
+(use-package nbt-mode)
 ;; Typescript
 (use-package typescript-ts-mode
-  :ensure t
   :mode ("\\.ts\\'" "\\.mts\\'"))
 ;; Markdown
 (use-package markdown-ts-mode
-  :ensure nil
   :mode ("\\.md\\'" "\\.markdown\\'"))
 ;; Typst
 (use-package typst-ts-mode
-  :vc (:url "https://codeberg.org/meow_king/typst-ts-mode"
-       :rev :newest)
   :mode "\\.typ\\'")
 
 ;; Keybinds
@@ -182,14 +164,12 @@
 
 ;; Ido for M-x
 (use-package smex
-  :ensure t
   :bind (("M-x" . smex)
          ("M-X" . smex-major-mode-commands))
   :config
   (smex-initialize))
 
 (use-package vterm
-  :ensure t
   :bind (("C-c t" . vterm))
   :hook (vterm-mode . (lambda () (setq show-trailing-whitespace nil)))
   :config
@@ -211,7 +191,6 @@
 (remove-hook 'xref-backend-functions #'etags--xref-backend)
 
 (use-package dumb-jump
-  :ensure t
   :config
   (add-hook 'xref-backend-functions #'dumb-jump-xref-activate t))
 
@@ -227,7 +206,7 @@
   (add-hook 'prog-mode-hook #'macuguita/eglot-ensure)
 
   (add-to-list 'eglot-server-programs
-               '(nix-mode . ("nixd")))
+               '((nix-mode nix-ts-mode) . ("nixd")))
 
   (setq eglot-ignored-server-capabilities
         '(:hoverProvider                    ;; No hover documentation
@@ -243,7 +222,6 @@
   (define-key eglot-mode-map (kbd "C-c C-r") #'eglot-rename))
 
 (use-package corfu
-  :ensure t
   :custom
   (corfu-auto t)
   :init
@@ -256,22 +234,36 @@
 (global-set-key (kbd "<C-mouse-3>") #'xref-go-back)
 
 (use-package envrc
-  :ensure t
   :config
   (envrc-global-mode))
 
+;; Dired
 (defun macuguita/dired-mouse-click (event)
-  "In Dired, move to the clicked line and open the file/folder normally."
+  "In Dired, move to the clicked line and open the file/folder normally.
+Clicks outside a file line (header, blank space) only move point."
   (interactive "e")
   (mouse-set-point event)
-  (dired-find-file))
+  (when (save-excursion
+          (beginning-of-line)
+          (dired-move-to-filename))
+    (dired-find-file)))
 
 (use-package dired
-  :ensure nil
   :bind (("C-x C-d" . dired-jump)
          :map dired-mode-map
          ("<mouse-1>" . macuguita/dired-mouse-click)
          ("<mouse-2>" . macuguita/dired-mouse-click))
   :config
   (setq dired-kill-when-opening-new-dired-buffer t)
-  (setq dired-listing-switches "-alh --group-directories-first"))
+  (setq dired-listing-switches
+        (if (eql 0 (ignore-errors
+                     (call-process "ls" nil nil nil
+                                   "--group-directories-first" "-d" "/")))
+            "-alh --group-directories-first"
+          "-alh"))
+  ;; Remote hosts may have a BSD `ls' (the Mac, over TRAMP) that rejects GNU
+  ;; options.
+  (connection-local-set-profile-variables
+   'macuguita/remote-dired '((dired-listing-switches . "-alh")))
+  (connection-local-set-profiles
+   '(:application tramp) 'macuguita/remote-dired))

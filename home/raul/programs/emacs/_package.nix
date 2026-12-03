@@ -1,27 +1,108 @@
-{ pkgs, lib }:
+{
+  pkgs,
+  lib,
+  inputs,
+}:
 let
   inherit (pkgs.stdenv.hostPlatform) isDarwin isLinux;
   inherit (lib.strings) getVersion;
 
   baseEmacs = if isLinux then pkgs.emacs31-pgtk else pkgs.emacs31;
 
+  # Every package init.el uses is built by Nix, so a fresh machine works on first
+  # boot, offline, without MELPA or a compiler.
   emacsPkg = (pkgs.emacsPackagesFor baseEmacs).emacsWithPackages (epkgs: [
     epkgs.treesit-grammars.with-all-grammars
+    epkgs.bison-mode
+    epkgs.corfu
+    epkgs.doom-themes
+    epkgs.dumb-jump
+    epkgs.envrc
+    epkgs.nix-ts-mode
+    epkgs.smex
+    epkgs.typst-ts-mode
     epkgs.vterm
+    (epkgs.melpaBuild {
+      pname = "nbt-mode";
+      version = "0.1.0";
+      src = inputs.nbt-mode;
+    })
   ]);
 
-  # Shim the package's `emacs` binary to the Emacs.app one so the daemon gets a
-  # real app identity (dock icon, menu bar, activatable via LaunchServices).
-  emacsDaemonPkg =
-    pkgs.runCommand "emacs-daemon-${getVersion emacsPkg}"
-      {
-        passthru.version = getVersion emacsPkg;
-      }
-      ''
-        mkdir -p $out/bin
-        ln -s '${emacsPkg}/Applications/Emacs.app/Contents/MacOS/Emacs' $out/bin/emacs
-        ln -s '${emacsPkg}/bin/emacsclient' $out/bin/emacsclient
-      '';
+  # On macOS run the binary inside Emacs.app so the daemon gets a real app
+  # identity (dock icon, menu bar, activatable via LaunchServices).
+  daemonBinary =
+    if isDarwin then
+      "${emacsPkg}/Applications/Emacs.app/Contents/MacOS/Emacs"
+    else
+      "${emacsPkg}/bin/emacs";
+
+  # The script both platform services run. A service manager hands its children
+  # a minimal environment, so load the system and user ones first: without them
+  # the daemon cannot find ssh, sudo, xdg-open, rg, direnv, …
+  mkDaemonScript =
+    config:
+    pkgs.writeShellScript "emacs-daemon" ''
+      source ${config.system.build.setEnvironment}
+      source ${config.hjem.users.raul.environment.loadEnv}
+      cd "$HOME"
+      exec ${daemonBinary} --fg-daemon
+    '';
+
+  # `ec` is emacsclient, but it starts the daemon through the service manager
+  # first. A plain `emacsclient -a ""` would instead spawn a second, unmanaged
+  # daemon that inherits whatever environment the caller happens to have.
+  ec = pkgs.writeShellScriptBin "ec" (
+    ''
+      client=${emacsPkg}/bin/emacsclient
+    ''
+    + lib.strings.optionalString isDarwin ''
+      # The socket lives under TMPDIR, which `nix develop` and friends override.
+      export TMPDIR="$(/usr/bin/getconf DARWIN_USER_TEMP_DIR)"
+    ''
+    + ''
+
+      [ "$#" -gt 0 ] || set -- -c
+
+      # Over SSH without a forwarded display, a graphical frame would open on the
+      # remote machine's screen: use the terminal instead.
+      if [ -n "''${SSH_TTY-}" ] && [ -z "''${DISPLAY-}''${WAYLAND_DISPLAY-}" ]; then
+        for arg in "$@"; do
+          shift
+          case "$arg" in
+            -c | --create-frame) arg=-t ;;
+          esac
+          set -- "$@" "$arg"
+        done
+      fi
+
+      running() { "$client" -a false --eval t >/dev/null 2>&1; }
+
+      if ! running; then
+    ''
+    + (
+      if isDarwin then
+        ''
+          if /bin/launchctl kickstart "gui/$(/usr/bin/id -u)/org.nixos.emacs" >/dev/null 2>&1; then
+            for _ in $(${pkgs.coreutils}/bin/seq 150); do
+              running && break
+              ${pkgs.coreutils}/bin/sleep 0.2
+            done
+          fi
+        ''
+      else
+        ''
+          # Type=notify: returns once the daemon accepts connections.
+          ${pkgs.systemd}/bin/systemctl --user start emacs.service >/dev/null 2>&1
+        ''
+    )
+    + ''
+      fi
+
+      # Last resort if there is no service manager to ask (e.g. a bare SSH login).
+      exec "$client" --alternate-editor= "$@"
+    ''
+  );
 
   # Bundle identifier shared by the daemon's Emacs.app; used to raise its frames
   # after forwarding a request.
@@ -95,7 +176,7 @@ let
       # literal, hence the nested quoting.
       $CC -fobjc-arc -O2 -Wno-deprecated-declarations \
         -framework Cocoa -framework AppKit -framework Foundation \
-        -DEMACSCLIENT="@\"${emacsPkg}/bin/emacsclient\"" \
+        -DEMACSCLIENT="@\"${ec}/bin/ec\"" \
         -DEMACS_BUNDLE_ID="@\"${emacsBundleId}\"" \
         -o EmacsClient ${./emacsclient.m}
 
@@ -130,8 +211,9 @@ in
     emacsPkg
     emacsBundleId
     emacsClientBundleId
+    mkDaemonScript
+    ec
     ;
 
-  emacsDaemonPkg = if isDarwin then emacsDaemonPkg else emacsPkg;
   emacsClientApp = if isDarwin then emacsClientApp else null;
 }
