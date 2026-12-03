@@ -2,247 +2,344 @@
 r"""Sync Bluetooth BR/EDR link keys between BlueZ (Linux) and a mounted Windows install.
 
 Linux keys live in  $BT_DIR/<adapter>/<device>/info        ([LinkKey] Key=...)
-Windows keys live in SYSTEM hive: ControlSet001\\Services\\BTHPORT\\Parameters\\Keys\\<adapter>\<device>
-Windows stores the 16-byte key byte-reversed compared to BlueZ; this script converts.
+Windows keys live in SYSTEM hive: ControlSet00N\Services\BTHPORT\Parameters\Keys\<adapter>
+Both store the 16 bytes in the same order; only the spelling differs.
 
-Usage:
-  sync-bt-keys                 # merge: copy keys that exist on only one side; report conflicts
-  sync-bt-keys --prefer linux  # on conflict, Linux key wins (written to Windows)
-  sync-bt-keys --prefer windows
-  sync-bt-keys --dry-run       # show what would change, change nothing
+Run as root with Windows shut down completely (no hibernation, no Fast Startup).
+Every file is backed up before it is changed.
 
-Env overrides (mainly for testing): BT_DIR, SYSTEM_HIVE, NO_SYSTEMCTL=1
-Writes to the Windows hive / BlueZ files require root; uses pkexec when needed.
+Env overrides (mainly for testing): BT_DIR, SYSTEM_HIVE, BACKUP_DIR, NO_SYSTEMCTL=1
 """
+import argparse
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 BT_DIR = os.environ.get("BT_DIR", "/var/lib/bluetooth")
 SYSTEM_HIVE = os.environ.get("SYSTEM_HIVE", "/mnt/windows/Windows/System32/config/SYSTEM")
+BACKUP_DIR = os.environ.get("BACKUP_DIR", "/var/lib/sync-bt-keys/backups")
 NO_SYSTEMCTL = os.environ.get("NO_SYSTEMCTL") == "1"
 PREFIX = "HKEY_LOCAL_MACHINE\\SYSTEM"
-REGED = shutil.which("reged") or "reged"
 
-MAC_RE = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
-
-
-def priv(cmd, target=None):
-    """Run cmd as root via pkexec if we're not root and the target isn't writable."""
-    if os.geteuid() == 0:
-        return subprocess.run(cmd, capture_output=True, text=True)
-    if target is not None and os.access(target, os.W_OK):
-        return subprocess.run(cmd, capture_output=True, text=True)
-    return subprocess.run(["pkexec"] + cmd, capture_output=True, text=True)
+MAC_RE = re.compile(r"^([0-9A-F]{2}:){5}[0-9A-F]{2}$", re.I)
+KEY_RE = re.compile(r"^[0-9A-F]{32}$")
+SECTION_RE = re.compile(r"^\[(.*)\]$")
 
 
-def adapters():
-    out = []
-    for name in sorted(os.listdir(BT_DIR)):
-        if MAC_RE.match(name) and os.path.isdir(os.path.join(BT_DIR, name)):
-            out.append(name)
-    return out
+class SyncError(Exception):
+    pass
 
 
-def linux_keys(adapter):
-    """Return {device_mac_upper: key_hex_upper} from BlueZ info files."""
-    keys = {}
+def short(mac):
+    """'AA:BB:...' -> 'aabb...', the way Windows names adapters and devices."""
+    return mac.replace(":", "").lower()
+
+
+def linux_devices(adapter):
+    """Return {short_mac: (info_path, key or None)} for every BlueZ device."""
+    devices = {}
     base = os.path.join(BT_DIR, adapter)
-    for dev in sorted(os.listdir(base)):
-        info = os.path.join(base, dev, "info")
-        if not MAC_RE.match(dev) or not os.path.isfile(info):
+    for name in sorted(os.listdir(base)):
+        info = os.path.join(base, name, "info")
+        if not MAC_RE.match(name) or not os.path.isfile(info):
             continue
-        section = None
+        section = key = None
         with open(info) as f:
             for line in f:
                 line = line.strip()
-                m = re.match(r"\[(.+)\]", line)
+                m = SECTION_RE.match(line)
                 if m:
                     section = m.group(1)
-                    continue
-                if section == "LinkKey" and line.startswith("Key="):
-                    keys[dev.upper()] = line[4:].strip().upper()
-    return keys
+                elif section == "LinkKey" and line.startswith("Key="):
+                    key = line[4:].strip().upper()
+        if key is not None and not KEY_RE.match(key):
+            raise SyncError(f"malformed link key in {info}")
+        devices[short(name)] = (info, key)
+    return devices
 
 
-def export_windows_keys(adapter):
-    """Export the adapter's Keys subkey from the SYSTEM hive to .reg and parse it.
+def export_key(hive, path):
+    """Export a registry key. Return {section_path_lower: [value lines]}.
 
-    Returns {device_mac_lower: 'aa,bb,...'} or {} if the subkey doesn't exist.
+    Raises unless the export really contains the requested key: a failed read
+    must never be mistaken for "Windows has no keys".
     """
-    win_adapter = adapter.replace(":", "").lower()
-    with tempfile.NamedTemporaryFile("w", suffix=".reg", delete=False) as tf:
-        reg_path = tf.name
-    key = f"\\ControlSet001\\Services\\BTHPORT\\Parameters\\Keys\\{win_adapter}"
-    r = subprocess.run(
-        [REGED, "-x", SYSTEM_HIVE, PREFIX, key, reg_path],
-        capture_output=True, text=True,
-    )
-    try:
-        with open(reg_path) as f:
-            raw = f.read()
-    except OSError:
-        os.unlink(reg_path)
-        return {}
-    finally:
-        if os.path.exists(reg_path):
-            os.unlink(reg_path)
-    if r.returncode != 0 and "not found" in (r.stdout + r.stderr).lower():
-        return {}
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "export.reg")
+        r = subprocess.run(
+            ["reged", "-x", hive, PREFIX, path, out],
+            capture_output=True, text=True, errors="replace",
+        )
+        try:
+            with open(out, errors="replace") as f:
+                text = f.read()
+        except FileNotFoundError:
+            text = ""
 
-    # Join .reg line continuations (lines ending with backslash)
-    text = raw.replace("\\\r\n", "").replace("\\\n", "")
+    # Long hex values continue on the next line after a trailing backslash.
+    text = re.sub(r",\\\r?\n\s*", ",", text)
+    sections = {}
+    current = None
+    for line in text.splitlines():
+        line = line.strip()
+        m = SECTION_RE.match(line)
+        if m:
+            name = m.group(1)[len(PREFIX):].strip("\\").lower()
+            current = sections.setdefault(name, [])
+        elif line and current is not None:
+            current.append(line)
+
+    wanted = path.lower()
+    if not any(s == wanted or s.startswith(wanted + "\\") for s in sections):
+        raise SyncError(
+            f"could not read {path} from {hive}\n{(r.stdout + r.stderr).strip()}"
+        )
+    return sections
+
+
+def keys_path(hive):
+    """Registry path of the Bluetooth keys in the control set Windows boots."""
+    for line in export_key(hive, "Select").get("select", []):
+        m = re.match(r'"Current"=dword:([0-9a-f]{8})$', line, re.I)
+        if m:
+            number = int(m.group(1), 16)
+            return f"ControlSet{number:03d}\\Services\\BTHPORT\\Parameters\\Keys"
+    raise SyncError("could not determine the current control set of the Windows hive")
+
+
+def windows_keys(sections, path, adapter):
+    """Return {short_mac: key} for an adapter, or None if Windows never saw it."""
+    lines = sections.get(f"{path}\\{short(adapter)}".lower())
+    if lines is None:
+        return None
     keys = {}
-    for m in re.finditer(r'"([0-9a-f]{12})"\s*=\s*hex:([0-9a-fA-F,]+)', text):
-        keys[m.group(1)] = m.group(2).lower()
+    for line in lines:
+        # Other values (MasterIRK, …) don't have a MAC address as their name.
+        m = re.match(r'"([0-9a-f]{12})"=hex:([0-9a-f,]+)$', line, re.I)
+        if not m:
+            continue
+        key = m.group(2).replace(",", "").upper()
+        if not KEY_RE.match(key):
+            raise SyncError(f"unexpected key length in Windows for device {m.group(1)}")
+        keys[m.group(1).lower()] = key
     return keys
 
 
-def bluez_to_win(key_hex):
-    """'00C4...FFE4' -> 'e4,ff,...,00' (byte-reversed, comma-separated)."""
-    pairs = [key_hex[i:i + 2] for i in range(0, len(key_hex), 2)]
-    return ",".join(reversed(pairs)).lower()
+def reg_value(key):
+    """'00C4...' -> 'hex:00,c4,...' (same byte order)."""
+    return "hex:" + ",".join(key[i:i + 2] for i in range(0, len(key), 2)).lower()
 
 
-def win_to_bluez(win_hex):
-    """'e4,ff,...' -> 'E4FF...' (byte-reversed, upper-case hex)."""
-    return "".join(reversed(win_hex.split(","))).upper()
+def backup(source, backup_root, name):
+    target = os.path.join(backup_root, name)
+    shutil.copy2(source, target)
+    os.chmod(target, 0o600)
+    return target
 
 
-def write_windows(adapter, updates):
-    """updates: {device_mac_lower: win_hex}. Import via reged into the offline hive."""
-    win_adapter = adapter.replace(":", "").lower()
-    lines = [
-        "Windows Registry Editor Version 5.00",
-        "",
-        f"[{PREFIX}\\ControlSet001\\Services\\BTHPORT\\Parameters\\Keys\\{win_adapter}]",
-    ]
-    for dev, hexval in sorted(updates.items()):
-        lines.append(f'"{dev}"=hex:{hexval}')
-    with tempfile.NamedTemporaryFile("w", suffix=".reg", delete=False) as tf:
-        tf.write("\n".join(lines) + "\n")
-        reg_path = tf.name
-    os.chmod(reg_path, 0o644)
-    r = priv([REGED, "-I", "-C", SYSTEM_HIVE, PREFIX, reg_path], target=SYSTEM_HIVE)
-    os.unlink(reg_path)
-    # reged exits non-zero even on success; trust its own report
-    if "operation SUCCEEDED" not in r.stdout + r.stderr:
-        sys.exit(f"ERROR importing into Windows hive: {r.stdout}{r.stderr}")
+def write_windows(path, updates, backup_root):
+    """updates: {adapter: {short_mac: key}}. All or nothing: restores on failure."""
+    saved = backup(SYSTEM_HIVE, backup_root, "SYSTEM")
+    lines = ["Windows Registry Editor Version 5.00", ""]
+    for adapter, keys in updates.items():
+        lines.append(f"[{PREFIX}\\{path}\\{short(adapter)}]")
+        lines += [f'"{dev}"={reg_value(key)}' for dev, key in sorted(keys.items())]
+        lines.append("")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = os.path.join(tmp, "import.reg")
+            with open(reg, "w") as f:
+                f.write("\n".join(lines) + "\n")
+            # -N -E keeps the hive at its original size. reged's exit status is
+            # not a plain success flag, so read the keys back instead.
+            r = subprocess.run(
+                ["reged", "-N", "-E", "-I", "-C", SYSTEM_HIVE, PREFIX, reg],
+                capture_output=True, text=True, errors="replace",
+            )
+        sections = export_key(SYSTEM_HIVE, path)
+        for adapter, keys in updates.items():
+            now = windows_keys(sections, path, adapter) or {}
+            if any(now.get(dev) != key for dev, key in keys.items()):
+                raise SyncError(
+                    f"reged did not store the keys\n{(r.stdout + r.stderr).strip()}"
+                )
+    except BaseException:
+        shutil.copyfile(saved, SYSTEM_HIVE)
+        print(f"Windows hive restored from {saved}", file=sys.stderr)
+        raise
 
 
-def set_linux_key(adapter, device, key_hex, dry_run):
-    """Set [LinkKey] Key= in the device's info file (append or replace)."""
-    info = os.path.join(BT_DIR, adapter, device, "info")
+def with_link_key(content, key):
+    """Return the info file with the link key set, keeping Type and PINLength."""
+    section = re.search(r"^\[LinkKey\][^\n]*(?:\n(?!\[)[^\n]*)*", content, re.M)
+    if not section:
+        return content.rstrip("\n") + f"\n\n[LinkKey]\nKey={key}\nType=4\nPINLength=0\n"
+    body, found = re.subn(r"^Key=.*$", f"Key={key}", section.group(0), flags=re.M)
+    if not found:
+        body = body.replace("\n", f"\nKey={key}\n", 1) if "\n" in body else f"{body}\nKey={key}"
+    return content[: section.start()] + body + content[section.end():]
+
+
+def write_linux(info, key, backup_root):
+    backup(info, backup_root, "-".join(info.split(os.sep)[-3:]))
     with open(info) as f:
         content = f.read()
-    new_section = f"[LinkKey]\nKey={key_hex}\nType=4\nPINLength=0\n"
-    if re.search(r"^\[LinkKey\]", content, re.M):
-        content = re.sub(
-            r"^\[LinkKey\]\n(?:[^\n\[]*\n)*",
-            new_section,
-            content,
-            count=1,
-            flags=re.M,
+    stat = os.stat(info)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(info), prefix=".info-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(with_link_key(content, key))
+        os.chmod(tmp, stat.st_mode & 0o777)
+        if os.geteuid() == 0:
+            os.chown(tmp, stat.st_uid, stat.st_gid)
+        os.replace(tmp, info)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def check_windows_writable():
+    # <root>/Windows/System32/config/SYSTEM -> <root>/hiberfil.sys
+    root = SYSTEM_HIVE
+    for _ in range(4):
+        root = os.path.dirname(root)
+    try:
+        with open(os.path.join(root, "hiberfil.sys"), "rb") as f:
+            hibernated = f.read(4).lower() == b"hibr"
+    except FileNotFoundError:
+        hibernated = False
+    if hibernated:
+        raise SyncError(
+            "Windows is hibernated (or used Fast Startup). Boot it, run "
+            "`shutdown /s /t 0`, and try again."
         )
-    else:
-        if not content.endswith("\n"):
-            content += "\n"
-        content += "\n" + new_section
-    if dry_run:
+    if not os.access(SYSTEM_HIVE, os.W_OK):
+        raise SyncError(f"{SYSTEM_HIVE} is not writable (partition mounted read-only?)")
+
+
+def systemctl(action):
+    if NO_SYSTEMCTL:
         return
-    with open(info, "w") as f:
-        f.write(content)
+    if subprocess.run(["systemctl", action, "bluetooth"]).returncode != 0:
+        raise SyncError(f"`systemctl {action} bluetooth` failed")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(
+        prog="sync-bt-keys",
+        description="Copy Bluetooth BR/EDR link keys between BlueZ and Windows. "
+        "Keys present on only one side are copied to the other.",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--prefer", choices=["linux", "windows"], help="which key wins a conflict"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="show what would change, change nothing"
+    )
+    return parser.parse_args()
+
+
+def plan(path, sections, prefer):
+    """Compare both sides. Return (windows updates, linux updates, conflicts left)."""
+    adapters = sorted(
+        n for n in os.listdir(BT_DIR)
+        if MAC_RE.match(n) and os.path.isdir(os.path.join(BT_DIR, n))
+    )
+    if not adapters:
+        raise SyncError(f"no Bluetooth adapters found in {BT_DIR}")
+
+    win_updates = {}  # adapter -> {short_mac: key}
+    lin_updates = {}  # info path -> key
+    unresolved = 0
+    for adapter in adapters:
+        win = windows_keys(sections, path, adapter)
+        if win is None:
+            print(f"  {adapter}: Windows has never paired with this adapter, skipping")
+            continue
+        lin = linux_devices(adapter)
+        for dev in sorted(set(lin) | set(win)):
+            info, l = lin.get(dev, (None, None))
+            w = win.get(dev)
+            label = f"  {adapter} {dev}:"
+            if l and w and l == w:
+                print(label, "in sync")
+            elif l and w:
+                mirrored = bytes.fromhex(l) == bytes.fromhex(w)[::-1]
+                note = " (byte-reversed copies; an old version of this script did that)"
+                print(label, "CONFLICT" + (note if mirrored else ""))
+                if prefer == "linux":
+                    win_updates.setdefault(adapter, {})[dev] = l
+                    print(label, "-> Windows gets the Linux key")
+                elif prefer == "windows":
+                    lin_updates[info] = w
+                    print(label, "-> Linux gets the Windows key")
+                else:
+                    unresolved += 1
+            elif l:
+                print(label, "only on Linux -> Windows gets it")
+                win_updates.setdefault(adapter, {})[dev] = l
+            elif w and info:
+                print(label, "only on Windows -> Linux gets it")
+                lin_updates[info] = w
+            elif w:
+                print(label, "unknown to Linux; pair it here once, then sync again")
+    return win_updates, lin_updates, unresolved
+
+
+def run(args):
+    if not os.access(BT_DIR, os.R_OK | os.X_OK):
+        raise SyncError(f"cannot read {BT_DIR}: run with sudo")
+    if not os.path.isfile(SYSTEM_HIVE):
+        raise SyncError(f"{SYSTEM_HIVE} not found: is the Windows partition mounted?")
+
+    path = keys_path(SYSTEM_HIVE)
+    win_updates, lin_updates, unresolved = plan(
+        path, export_key(SYSTEM_HIVE, path), args.prefer
+    )
+
+    if args.dry_run:
+        print("Dry run: nothing changed.")
+    elif win_updates or lin_updates:
+        if win_updates:
+            check_windows_writable()
+        os.makedirs(BACKUP_DIR, mode=0o700, exist_ok=True)
+        backup_root = tempfile.mkdtemp(
+            dir=BACKUP_DIR, prefix=time.strftime("%Y%m%d-%H%M%S-")
+        )
+        print(f"Backups in {backup_root}")
+        if win_updates:
+            write_windows(path, win_updates, backup_root)
+            print(f"Wrote {sum(map(len, win_updates.values()))} key(s) to Windows")
+        if lin_updates:
+            # bluetoothd rewrites info files on exit, so it must be stopped.
+            systemctl("stop")
+            try:
+                for info, key in lin_updates.items():
+                    write_linux(info, key, backup_root)
+            finally:
+                systemctl("start")
+            print(f"Wrote {len(lin_updates)} key(s) to BlueZ")
+        print("Sync complete.")
+    elif not unresolved:
+        print("Nothing to change.")
+
+    if unresolved:
+        print(f"{unresolved} conflict(s) left: rerun with --prefer linux|windows")
+        return 1
+    return 0
 
 
 def main():
-    args = sys.argv[1:]
-    dry_run = "--dry-run" in args
-    prefer = None
-    if "--prefer" in args:
-        i = args.index("--prefer")
-        prefer = args[i + 1]
-        if prefer not in ("linux", "windows"):
-            sys.exit("--prefer must be 'linux' or 'windows'")
-
-    adapters_list = adapters()
-    if not adapters_list:
-        sys.exit(f"No Bluetooth adapters found in {BT_DIR}")
-
-    win_updates = {}   # adapter -> {dev_lower: win_hex}
-    lin_updates = {}   # adapter -> {dev_upper: key_hex}
-    conflicts = []
-
-    norm = lambda d: d.replace(":", "").lower()
-    to_bluez_mac = lambda d: ":".join(d[i:i + 2] for i in range(0, 12, 2)).upper()
-    for adapter in adapters_list:
-        lin = linux_keys(adapter)
-        win = export_windows_keys(adapter)
-        lin_by_norm = {norm(d): d for d in lin}
-        devices = sorted(set(lin_by_norm) | set(win))
-        for dev in devices:
-            l = lin.get(lin_by_norm.get(dev, ""))
-            w = win.get(dev)
-            if l and w:
-                if bluez_to_win(l) == w:
-                    print(f"  {adapter} {dev}: in sync")
-                else:
-                    conflicts.append((adapter, dev, l, w))
-                    print(f"  {adapter} {dev}: CONFLICT (linux={l} windows={w})")
-            elif l and not w:
-                print(f"  {adapter} {dev}: only on Linux -> will write to Windows")
-                win_updates.setdefault(adapter, {})[dev] = bluez_to_win(l)
-            elif w and not l:
-                print(f"  {adapter} {dev}: only on Windows -> will write to Linux")
-                lin_updates.setdefault(adapter, {})[to_bluez_mac(dev)] = win_to_bluez(w)
-            else:
-                print(f"  {adapter} {dev}: no key on either side, skipping")
-
-    for adapter, dev, l, w in conflicts:
-        if prefer == "linux":
-            win_updates.setdefault(adapter, {})[dev] = bluez_to_win(l)
-            print(f"  {adapter} {dev}: conflict resolved -> Windows gets Linux key")
-        elif prefer == "windows":
-            lin_updates.setdefault(adapter, {})[to_bluez_mac(dev)] = win_to_bluez(w)
-            print(f"  {adapter} {dev}: conflict resolved -> Linux gets Windows key")
-        else:
-            print(f"  {adapter} {dev}: conflict NOT resolved (use --prefer linux|windows)")
-
-    if not win_updates and not lin_updates:
-        print("All Bluetooth keys already in sync. Nothing to do.")
-        return
-
-    if dry_run:
-        print("DRY RUN - no changes made.")
-        return
-
-    if win_updates:
-        for adapter, updates in win_updates.items():
-            write_windows(adapter, updates)
-            print(f"Wrote {len(updates)} key(s) to Windows hive for adapter {adapter}")
-
-    if lin_updates:
-        if not NO_SYSTEMCTL:
-            priv(["systemctl", "stop", "bluetooth"])
-        try:
-            for adapter, updates in lin_updates.items():
-                written = 0
-                for dev, key in updates.items():
-                    info = os.path.join(BT_DIR, adapter, dev, "info")
-                    if not os.path.isfile(info):
-                        print(f"  WARNING: no info file for {adapter}/{dev}, skipping")
-                        continue
-                    set_linux_key(adapter, dev, key, dry_run=False)
-                    written += 1
-                if written:
-                    print(f"Wrote {written} key(s) to BlueZ for adapter {adapter}")
-        finally:
-            if not NO_SYSTEMCTL:
-                priv(["systemctl", "start", "bluetooth"])
-
-    print("Sync complete.")
+    args = parse_args()
+    try:
+        sys.exit(run(args))
+    except (SyncError, OSError) as error:
+        sys.exit(f"ERROR: {error}")
 
 
 if __name__ == "__main__":
