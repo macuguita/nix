@@ -133,6 +133,40 @@ let
                 hash = "sha256-JyIXe5uU2KuDz2rCXuN2tcvo03bRuqmoWhxov8+/Se8=";
               };
             });
+
+            # Update vesktop and fix rich presence. Vencord comes from nixpkgs so
+            # nothing is downloaded from GitHub at runtime.
+            vesktop = (super.vesktop.override { withSystemVencord = true; }).overrideAttrs (finalAttrs: old: {
+              version = "1.7.2";
+
+              src = pkgs.fetchFromGitHub {
+                owner = "Vencord";
+                repo = "Vesktop";
+                rev = "v${finalAttrs.version}";
+                hash = "sha256-BvUcoCNUj+O5Qs3V2V4hvZJI6RwcxfmwmPFNYNQXX4U=";
+              };
+
+              buildInputs = old.buildInputs ++ (lib.optionals isLinux ( with pkgs; [
+                libx11
+                libxrandr
+                libxtst
+                libxt
+              ]));
+
+              pnpmDeps = pkgs.fetchPnpmDeps {
+                inherit (finalAttrs) pname version src patches;
+                pnpm = pkgs.pnpm_12;
+                fetcherVersion = 5;
+                hash = "sha256-sPc/crZsQM2CNmCiwnxWKLDNMk/Vnsaao97NrUnwdow=";
+              };
+
+              # Fix rich presence
+              postPatch = (old.postPatch or "") + ''
+                substituteInPlace src/renderer/patches/rpc.ts --replace-fail \
+                  'setObservedGamesCallback\(\i,\i,(\i),\i\)\{' \
+                  'setObservedGamesCallback\(\i,(\i),\i\)\{'
+              '';
+            });
           }
         )
       ];

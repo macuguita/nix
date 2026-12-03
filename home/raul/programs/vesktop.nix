@@ -102,11 +102,10 @@
       };
 
       jsonFormat = pkgs.formats.json { };
-    in
-    {
-      packages = [ pkgs.vesktop ];
 
-      xdg.config.files = {
+      inherit (pkgs.stdenv.hostPlatform) isLinux isDarwin;
+
+      configFiles = {
         "vesktop/settings.json" = {
           generator = jsonFormat.generate "vesktop-settings.json";
           value = settings;
@@ -117,11 +116,28 @@
           value = vencordSettings;
         };
 
+        # Skips the first launch tour, which would otherwise show up on a new machine
+        "vesktop/state.json" = {
+          generator = jsonFormat.generate "vesktop-state.json";
+          value.firstLaunch = false;
+        };
+
         "vesktop/themes/font.css".text = ''
           :root {
             --font-code: monospace !important;
           }
         '';
       };
+    in
+    {
+      packages = [ pkgs.vesktop ];
+
+      xdg.config.files = lib.mkIf isLinux configFiles;
+
+      files = lib.mkIf isDarwin (
+        lib.mapAttrs' (
+          name: lib.nameValuePair "Library/Application Support/${name}"
+        ) configFiles
+      );
     };
 }
