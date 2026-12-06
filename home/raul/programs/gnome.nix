@@ -102,7 +102,7 @@
           };
           # Buttons before the ":" go on the left, after it on the right.
           "org/gnome/desktop/wm/preferences" = {
-            button-layout = "close,minimize,maximize:appmenu";
+            button-layout = "close:appmenu";
           };
           # Keep the machine reachable over Tailscale while idle. GNOME
           # defaults to suspending after 15 minutes on AC.
