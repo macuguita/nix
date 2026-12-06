@@ -42,6 +42,7 @@
           blockbench
           aseprite
           qbittorrent
+          moonlight-qt
 
           pw-gui
           vineflower

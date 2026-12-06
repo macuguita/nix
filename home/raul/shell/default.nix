@@ -108,6 +108,11 @@
             User git
             IdentityFile ~/.sshKey/id_ed25519_personal_tangled
 
+          Host geekom
+            HostName geekom.local
+            User raul
+            IdentityFile ~/.sshKey/id_ed25519_geekom
+
           Host opc
             HostName 158.179.210.199
             User opc
