@@ -59,6 +59,7 @@ let
     imports = [
       (nixos "programs/steam")
       (nixos "vice")
+      (nixos "eac")
     ];
   };
 

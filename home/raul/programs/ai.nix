@@ -7,10 +7,13 @@
       ...
     }:
     let
+    inherit (lib) optionals;
+    inherit (pkgs.stdenv.hostPlatform) isLinux;
       # The agents shell out to these at runtime, so make sure they are on PATH
       # no matter which shell or group launched the program.
       runtimeInputs = with pkgs; [
         git
+        jujutsu
         ripgrep
       ];
 
@@ -37,8 +40,7 @@
           })
         )
         (withRuntimeTools pkgs.claude-code)
-        (withRuntimeTools pkgs.antigravity-ide-fhs)
-      ];
+      ] ++ optionals isLinux [ (withRuntimeTools pkgs.antigravity-ide-fhs) ];
 
       xdg.config.files = {
         "opencode/cli.json" = {
