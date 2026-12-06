@@ -7,8 +7,6 @@
 
       boot = {
         loader = {
-          efi.canTouchEfiVariables = true;
-
           # lanzaboote (below) drives the install via `lzbt` and signs
           # systemd-boot itself, so the stock systemd-boot installer must
           # stay off. Its settings are still read for the boot entries.

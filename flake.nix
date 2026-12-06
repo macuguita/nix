@@ -87,11 +87,6 @@
       url = "github:nix-community/lanzaboote";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    eacnix = {
-      url = "github:samos667/eacnix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
