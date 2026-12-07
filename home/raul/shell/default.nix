@@ -108,7 +108,7 @@
             User git
             IdentityFile ~/.sshKey/id_ed25519_personal_tangled
 
-          Host geekom
+          Host server
             HostName geekom.local
             User raul
             IdentityFile ~/.sshKey/id_ed25519_geekom

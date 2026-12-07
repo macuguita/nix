@@ -4,8 +4,6 @@
     { ... }:
     {
       networking = {
-        useNetworkd = true;
-
         usePredictableInterfaceNames = true;
 
         nameservers = [
@@ -17,16 +15,23 @@
         enableIPv6 = true;
       };
 
-      services.resolved.enable = true;
+      services.resolved = {
+        enable = true;
+        settings.Resolve.MulticastDNS = false;
+      };
 
       systemd = {
-        network.wait-online.enable = false;
+        # `system.etc.overlay.mutable = true` allows cloudflare-warp to write a
+        # static `/etc/resolv.conf` that shadows NixOS's symlink and forces
+        # systemd-resolved into `foreign` mode; restore the stub symlink.
+        tmpfiles.rules = [
+          "L+ /etc/resolv.conf - - - - /run/systemd/resolve/stub-resolv.conf"
+        ];
 
         services = {
           NetworkManager-wait-online.enable = false;
 
-          # stop networkd and resolved from being restarted when config changes
-          systemd-networkd.stopIfChanged = false;
+          # stop resolved from being restarted when config changes
           systemd-resolved.stopIfChanged = false;
         };
       };

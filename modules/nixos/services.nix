@@ -22,34 +22,66 @@
         gvfs.enable = true;
       };
 
-      systemd.services.tailscale-serve-navidrome = {
-        description = "Expose Navidrome over the tailnet via Tailscale Serve";
+      systemd.services.cloudflare-warp = {
+        after = [
+          "systemd-resolved.service"
+          "NetworkManager.service"
+          "systemd-tmpfiles-setup.service"
+        ];
+        wants = [ "systemd-resolved.service" ];
+      };
+
+      systemd.services.cloudflare-warp-setup = {
+        description = "Declaratively register and configure Cloudflare WARP (WireGuard)";
 
         after = [
-          "tailscaled.service"
+          "cloudflare-warp.service"
           "network-online.target"
         ];
         wants = [ "network-online.target" ];
-        requires = [ "tailscaled.service" ];
-
+        requires = [ "cloudflare-warp.service" ];
         wantedBy = [ "multi-user.target" ];
+
+        path = [
+          pkgs.cloudflare-warp
+          pkgs.gnugrep
+          pkgs.coreutils
+        ];
 
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
+          ExecStart = pkgs.writeShellScript "cloudflare-warp-setup" ''
+            set -euo pipefail
 
-          # `serve` fails with "unexpected state: NoState" when it races
-          # tailscaled restoring its (existing) state after a restart, and a
-          # failed oneshot never retries — so retry here for a while.
-          ExecStart = pkgs.writeShellScript "tailscale-serve-navidrome" ''
-            for i in $(seq 1 30); do
-              if ${pkgs.tailscale}/bin/tailscale serve --bg 4533; then
-                exit 0
+            ready=0
+            for _ in $(seq 1 30); do
+              if warp-cli --accept-tos status >/dev/null 2>&1; then
+                ready=1
+                break
               fi
-              sleep 2
+              sleep 1
             done
-            echo "tailscale-serve-navidrome: tailscaled never left NoState" >&2
-            exit 1
+            if [ "$ready" -ne 1 ]; then
+              echo "cloudflare-warp-setup: warp-svc IPC never became ready" >&2
+              exit 1
+            fi
+
+            needs_connect=0
+
+            if ! warp-cli --accept-tos registration show >/dev/null 2>&1; then
+              warp-cli --accept-tos registration new
+              needs_connect=1
+            fi
+
+            if ! warp-cli --accept-tos settings | grep -q 'WARP tunnel protocol: WireGuard'; then
+              warp-cli --accept-tos tunnel protocol set WireGuard
+              needs_connect=1
+            fi
+
+            if [ "$needs_connect" -eq 1 ]; then
+              warp-cli --accept-tos connect
+            fi
           '';
         };
       };
