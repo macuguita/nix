@@ -60,6 +60,13 @@ let
               {
                 patches = (old.patches or [ ]) ++ [ ../packages/pandora-launcher/bwrap-nix.patch ];
 
+                postPatch = (old.postPatch or "") + ''
+                  substituteInPlace crates/schema/src/curseforge.rs \
+                    --replace-fail \
+                    'pub const CURSEFORGE_API_KEY: &str = "$2a$10$YXf6dyJfJZM4zeChdr.RDOvWN.L48AN0dQShQO8/cVc5ho1wA8ZbS";' \
+                    'pub const CURSEFORGE_API_KEY: &str = "$2a$10$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm";'
+                '';
+
                 nativeBuildInputs =
                   lib.filter (
                     p:
