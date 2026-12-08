@@ -59,26 +59,29 @@ $env.PROMPT_COMMAND_RIGHT = ""
 $env.PROMPT_INDICATOR = $"(ansi reset) ❯ "
 $env.PROMPT_MULTILINE_INDICATOR = $"(ansi reset) ∙ "
 
-# Startup banner (Linux only)
-if $nu.os-info.name == "linux" {
-  let host = sys host
-  let minutes = $host.uptime // 1min
-  let uptime = [
-    [value unit];
-    [($minutes // 1440) "days"]
-    [($minutes mod 1440 // 60) "hours"]
-    [($minutes mod 60) "minutes"]
-  ]
-  | where value > 0
-  | each {|it| $"($it.value) ($it.unit)" }
-  | str join " "
+# Startup banner
+do {
+    let host = sys host
+    let version = match $nu.os-info.name {
+        "macos" => ($host.os_version? // $host.kernel_version)
+        _ => $host.kernel_version
+    }
+    let minutes = $host.uptime // 1min
+    let uptime = [
+      [value unit];
+      [($minutes // 1440) "days"]
+      [($minutes mod 1440 // 60) "hours"]
+      [($minutes mod 60) "minutes"]
+    ]
+    | where value > 0
+    | each {|it| $"($it.value) ($it.unit)" }
+    | str join " "
+    | default "just booted"
 
-  print ([
-    "\n"
-    (prompt-segment "#2E3440" "#D8DEE9" "nu")
-    " "
-    (prompt-segment "#3B4252" "#D8DEE9" $uptime)
-    " "
-    (prompt-segment "#4C566A" "#D8DEE9" $host.kernel_version)
-  ] | str join)
+    print ([
+      "\n"
+      (prompt-segment "#2E3440" "#D8DEE9" "nu")
+      (prompt-segment "#3B4252" "#D8DEE9" $uptime)
+      (prompt-segment "#4C566A" "#D8DEE9" $version)
+    ] | str join)
 }

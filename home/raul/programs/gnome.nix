@@ -104,14 +104,6 @@
           "org/gnome/desktop/wm/preferences" = {
             button-layout = "close:appmenu";
           };
-          # Keep the machine reachable over Tailscale while idle. GNOME
-          # defaults to suspending after 15 minutes on AC.
-          "org/gnome/settings-daemon/plugins/power" = {
-            sleep-inactive-ac-type = "nothing";
-            sleep-inactive-ac-timeout = lib.gvariant.mkInt32 0;
-            sleep-inactive-battery-type = "nothing";
-            sleep-inactive-battery-timeout = lib.gvariant.mkInt32 0;
-          };
           "org/gnome/desktop/input-sources" = {
             sources = [
               (lib.gvariant.mkTuple [
