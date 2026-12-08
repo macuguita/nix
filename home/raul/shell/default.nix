@@ -10,7 +10,16 @@
     let
       inherit (pkgs.stdenv.hostPlatform) isLinux isDarwin;
       inherit (lib.lists) optionals;
-      inherit (lib.strings) optionalString;
+      inherit (lib.meta) getExe;
+
+      nu = getExe pkgs.nushell;
+
+      # Where nushell looks for its config when XDG_CONFIG_HOME is unset.
+      nuDir = if isDarwin then "Library/Application Support/nushell" else ".config/nushell";
+
+      # `source` in nushell needs the file to exist at parse time, so the
+      # integration scripts are generated at build time instead of at startup.
+      generate = name: command: pkgs.runCommand "${name}.nu" { } "export HOME=$TMPDIR; ${command} > $out";
     in
     {
       packages =
@@ -24,6 +33,8 @@
           ripgrep
           fzf
           nix-your-shell
+          nushell
+          carapace
           bat
           git
           jujutsu
@@ -35,47 +46,71 @@
         ];
 
       files = {
+        # zsh stays the login shell so that /etc/zshenv and friends set up the
+        # Nix environment, then hands interactive terminals over to nushell.
         ".zshrc".text = ''
-          # Environment
-          ${optionalString isDarwin ''
-            # Docker Desktop's credential helpers (docker-credential-desktop, …)
-            # live inside the app bundle; ~/.docker/config.json expects them on PATH.
-            export PATH="$PATH:$HOME/Applications/Nix User Apps/Docker.app/Contents/Resources/bin"
-          ''}
-
-          # Aliases
-          alias cat="bat"
-          alias grep="grep --color=auto"
-          alias mv="mv -i"
-          alias rm="rm -Iv"
-          alias vi="vim"
-          alias ls="ls -h --color=auto"
-          alias la="ls -lah --color=auto --group-directories-first"
-          alias wget="wget --hsts-file=$HOME/.cache/wget-hsts"
-          ${optionalString isDarwin ''alias doas="sudo"''}
-
-          # Options
-          setopt AUTO_MENU MENU_COMPLETE AUTO_PARAM_SLASH GLOBDOTS INTERACTIVE_COMMENTS NO_CASE_GLOB NO_CASE_MATCH NO_EXTENDED_GLOB
-          HISTSIZE=1000000
-          SAVEHIST=1000000
-          HISTFILE="$HOME/.cache/zsh_history"
-          bindkey -e
-
-          # Shell plugins
-          source ${pkgs.zsh-syntax-highlighting}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-          source ${pkgs.zsh-autosuggestions}/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-          eval "$(${pkgs.fzf}/bin/fzf --zsh)"
-          eval "$(${pkgs.nix-your-shell}/bin/nix-your-shell zsh)"
-          eval "$(${pkgs.direnv}/bin/direnv hook zsh)"
-
-          # Extra zsh config
-          ${builtins.readFile ./zsh-init.zsh}
-
-          # Load Hjem session environment
           if [ -f "${config.environment.loadEnv}" ]; then
             source "${config.environment.loadEnv}"
           fi
+
+          # Running `zsh` from inside nushell still gives you zsh.
+          if [[ -t 0 && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]] &&
+            [[ ''${$(ps -o comm= -p $PPID):t} != (|-)nu ]]; then
+            stty stop undef
+            if [[ -o login ]]; then
+              exec ${nu} --login
+            else
+              exec ${nu}
+            fi
+          fi
         '';
+
+        "${nuDir}/config.nu".source = ./config.nu;
+        "${nuDir}/autoload/theme.nu".source = ./theme.nu;
+
+        "${nuDir}/autoload/direnv.nu".text = ''
+          $env.config.hooks.pre_prompt ++= [
+            {||
+              let diff = ${getExe pkgs.direnv} export json | from json | default {} | transpose name value
+
+              # direnv reports variables to unset as null
+              for var in ($diff | where value == null) {
+                hide-env --ignore-errors $var.name
+              }
+              for var in ($diff | where value != null) {
+                load-env { $var.name: $var.value }
+              }
+
+              if ($env.PATH | describe) == "string" {
+                $env.PATH = $env.PATH | split row (char esep)
+              }
+            }
+          ]
+        '';
+
+        "${nuDir}/autoload/fzf.nu".source = generate "fzf" "${getExe pkgs.fzf} --nushell";
+
+        "${nuDir}/autoload/nix-your-shell.nu".source =
+          generate "nix-your-shell" "${getExe pkgs.nix-your-shell} nu";
+
+        # The first line carapace prints puts a directory under the build-time
+        # HOME on PATH, so drop it.
+        "${nuDir}/autoload/carapace.nu".source =
+          generate "carapace" "${getExe pkgs.carapace} _carapace nushell | sed '1{/^\\$env.PATH/d}'";
+
+        "${nuDir}/autoload/darwin.nu" = lib.modules.mkIf isDarwin {
+          text = ''
+            alias doas = sudo
+
+            # TODO: remove dotnet
+            $env.PATH = $env.PATH
+              | prepend "/usr/local/share/dotnet"
+              # Docker Desktop's credential helpers (docker-credential-desktop, …)
+              # live inside the app bundle; ~/.docker/config.json expects them on PATH.
+              | append $"($nu.home-dir)/Applications/Nix User Apps/Docker.app/Contents/Resources/bin"
+              | uniq
+          '';
+        };
 
         ".ssh/config".text = ''
           Host mac
