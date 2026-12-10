@@ -88,6 +88,10 @@
 ;; Typst
 (use-package typst-ts-mode
   :mode "\\.typ\\'")
+;; Nushell
+(use-package nushell-ts-mode
+  :mode "\\.nu\\'"
+  :interpreter "nu")
 
 ;; Keybinds
 (cua-mode 1) ;; Copy paste mode

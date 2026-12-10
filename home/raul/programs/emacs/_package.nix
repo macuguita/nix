@@ -19,6 +19,7 @@ let
     epkgs.dumb-jump
     epkgs.envrc
     epkgs.nix-ts-mode
+    epkgs.nushell-ts-mode
     epkgs.smex
     epkgs.typst-ts-mode
     epkgs.vterm
