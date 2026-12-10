@@ -77,7 +77,6 @@
           caffeine
           shottr
           whatsapp-for-mac
-          whisky
           docker-desktop
           mcaselector
         ];
