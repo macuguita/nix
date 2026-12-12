@@ -63,7 +63,7 @@ $env.PROMPT_MULTILINE_INDICATOR = $"(ansi reset) ∙ "
 do {
     let host = sys host
     let version = match $nu.os-info.name {
-        "macos" => ($host.os_version? // $host.kernel_version)
+        "macos" => ($host.os_version? | default $host.kernel_version)
         _ => $host.kernel_version
     }
     let minutes = $host.uptime // 1min
