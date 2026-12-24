@@ -59,7 +59,7 @@
         in
         [
           (
-            (inputs.nix-jetbrains-plugins.lib.buildIdeWithPlugins pkgs "idea" [
+            (inputs.nix-jetbrains-plugins.lib.buildIdeWithPlugins pkgs pkgs.intellij-idea [
               "com.demonwav.minecraft-dev"
               "dev.kikugie.stonecutter"
               "GLSL"

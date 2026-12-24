@@ -11,11 +11,14 @@
       inherit (pkgs.stdenv.hostPlatform) isLinux isDarwin;
       inherit (lib.lists) optionals;
       inherit (lib.meta) getExe;
+      inherit (lib.strings) optionalString;
 
       nu = getExe pkgs.nushell;
 
       # Where nushell looks for its config when XDG_CONFIG_HOME is unset.
       nuDir = if isDarwin then "Library/Application Support/nushell" else ".config/nushell";
+
+      dotnetDir = "Library/Application Support/dotnetup/dotnet";
 
       # `source` in nushell needs the file to exist at parse time, so the
       # integration scripts are generated at build time instead of at startup.
@@ -53,6 +56,11 @@
             source "${config.environment.loadEnv}"
           fi
 
+          ${optionalString isDarwin ''
+            # VS Code reads its environment from zsh, so it needs dotnet here too.
+            export DOTNET_ROOT="$HOME/${dotnetDir}"
+            export PATH="$DOTNET_ROOT:$PATH"
+          ''}
           # Running `zsh` from inside nushell still gives you zsh.
           if [[ -t 0 && -t 1 && $TERM != dumb && -z $ZSH_EXECUTION_STRING ]] &&
             [[ ''${$(ps -o comm= -p $PPID):t} != (|-)nu ]]; then
@@ -102,9 +110,10 @@
           text = ''
             alias doas = sudo
 
-            # TODO: remove dotnet
+            # .NET 10 + MAUI for class, installed with dotnetup outside Nix.
+            $env.DOTNET_ROOT = $"($nu.home-dir)/${dotnetDir}"
             $env.PATH = $env.PATH
-              | prepend "/usr/local/share/dotnet"
+              | prepend $env.DOTNET_ROOT
               # Docker Desktop's credential helpers (docker-credential-desktop, …)
               # live inside the app bundle; ~/.docker/config.json expects them on PATH.
               | append $"($nu.home-dir)/Applications/Nix User Apps/Docker.app/Contents/Resources/bin"
